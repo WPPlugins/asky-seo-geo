@@ -4,7 +4,7 @@ Tags: seo, geo, aeo, ai seo, ai search
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,17 @@ Hosts that keep daily rotated access log archives beside the WordPress install, 
 Yes. Every part is a module with its own constant for `wp-config.php` (for example `define( 'ASKY_DISABLE_LOGS', true );` or `define( 'ASKY_DISABLE_SEO_FIELDS', true );`), or use the `asky_modules` filter. Asky sees what is off and offers those fixes by hand.
 
 == Changelog ==
+
+= 1.3.0 =
+* Site defaults: one setting for every page that lacks the same thing. A self-referencing canonical, a default share image (og:image) and the site's structured data (Organization and WebSite) are added only to pages that print none of their own, so your SEO plugin and theme always win. Needs an Administrator.
+
+= 1.2.0 =
+* Viewport: when the theme prints no viewport tag, Asky can add the standard one (width=device-width, initial-scale=1) so pages fit phone screens, and take it out again. Needs an Administrator; block themes, which get the tag from WordPress, are left alone.
+
+= 1.1.0 =
+* Canonical address, indexing settings (noindex, nofollow, nosnippet, noimageindex, noarchive) and Open Graph image of a post, written to Yoast SEO, Rank Math or SEOPress, or printed by the plugin when no SEO plugin is active. A canonical can only name an address on the site itself.
+* Redirects: a permanent redirect from an address that no longer exists to the page that replaced it. It answers only where WordPress would show a 404, so it never takes over a live page.
+* robots.txt: Asky can replace the robots.txt WordPress serves, and hand it back. Needs an Administrator; a robots.txt file in the site root is left alone.
 
 = 1.0.0 =
 * First public release in the WordPress plugin directory. Everything below, verified on Yoast SEO, Rank Math and SEOPress.

@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Asky SEO & GEO
  * Plugin URI:        https://askylabs.com
- * Description:       Lets Asky apply the technical SEO fixes you approve (page titles, meta descriptions, Open Graph text and image alt text, on every post type, with the page cache cleared after each change), print the structured data Asky publishes, and read your host's daily server logs for AI crawler visits.
- * Version:           1.0.0
+ * Description:       Lets Asky apply the technical SEO fixes you approve (page titles, meta descriptions, Open Graph text and images, canonical addresses, indexing settings, robots.txt, a missing viewport tag, site-wide defaults for pages without a canonical, share image or structured data, and image alt text, on every post type, with the page cache cleared after each change), print the structured data Asky publishes, and read your host's daily server logs for AI crawler visits.
+ * Version:           1.3.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Asky Labs
@@ -36,6 +36,12 @@
  *                                      string clears a field (how Asky undoes a change). Every field is
  *                                      validated before anything is written. Answers with the stored
  *                                      values read back and the caches purged.
+ *                                      1.1.0: canonical, og_image and robots too (includes/head-fields.php).
+ *   GET  /asky/v1/robots-txt                 the robots.txt content Asky manages, and whether a file shadows it
+ *   PUT  /asky/v1/robots-txt                 { "content": "..." } replaces it; "" hands it back to WordPress
+ *   GET|POST|DELETE /asky/v1/redirects       permanent redirects from dead addresses (includes/redirects.php)
+ *   GET|PUT /asky/v1/viewport                1.2.0: the viewport tag printed when the theme prints none (includes/viewport.php)
+ *   GET|PUT /asky/v1/site-defaults           1.3.0: a canonical, share image and structured data on pages that print none (includes/site-defaults.php)
  *   POST /asky/v1/posts/<id>/images/locate   { "srcs": [...] } where each image gets its alt, and what it is now
  *   POST /asky/v1/posts/<id>/images/alt      change image alt text where it is stored (includes/images.php)
  *   GET  /asky/v1/logs/manifest              the host's daily access-log archives (includes/logs.php)
@@ -43,7 +49,9 @@
  *   GET  /asky/v1/logs/sources/<id>/page     one bounded page of parsed log lines
  *
  * MODULES. Everything the plugin does is a module that /status lists under `features`, and Asky
- * calls only what is listed: seo_fields (titles, descriptions and Open Graph, this file), image_alt
+ * calls only what is listed: seo_fields (titles, descriptions, Open Graph, canonical and indexing, this
+ * file and includes/head-fields.php), robots_txt (includes/head-fields.php), redirects
+ * (includes/redirects.php), viewport (includes/viewport.php), site_defaults (includes/site-defaults.php), image_alt
  * and image_alt_patterns (includes/images.php), json_ld (includes/json-ld.php, prints the structured
  * data Asky publishes) and logs (includes/logs.php, server logs). A module is dormant until Asky uses it: a route nobody calls does nothing, and the
  * head hooks exit after one cached lookup on pages with nothing to print. To switch one off for a
@@ -59,13 +67,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ASKY_CONNECTOR_VERSION', '1.0.0' );
+define( 'ASKY_CONNECTOR_VERSION', '1.3.0' );
 
 /** Longest value accepted for any field. Titles and descriptions are far shorter; this only stops abuse. */
 const ASKY_CONNECTOR_MAX_FIELD = 1000;
 
 /** Every module this version ships, in the order /status lists them. seo_fields is the title, description and Open Graph writes. */
-const ASKY_CONNECTOR_MODULES = array( 'seo_fields', 'image_alt', 'image_alt_patterns', 'json_ld', 'logs' );
+const ASKY_CONNECTOR_MODULES = array( 'seo_fields', 'image_alt', 'image_alt_patterns', 'json_ld', 'logs', 'robots_txt', 'redirects', 'viewport', 'site_defaults' );
 
 /**
  * The modules switched on for this site: all of them unless wp-config.php defines
@@ -93,6 +101,10 @@ function asky_connector_module_enabled( $module ) {
 require_once __DIR__ . '/includes/images.php';
 require_once __DIR__ . '/includes/json-ld.php';
 require_once __DIR__ . '/includes/logs.php';
+require_once __DIR__ . '/includes/head-fields.php';
+require_once __DIR__ . '/includes/redirects.php';
+require_once __DIR__ . '/includes/viewport.php';
+require_once __DIR__ . '/includes/site-defaults.php';
 
 /**
  * The SEO plugin in charge of this site's titles and descriptions, by what is loaded. When several
@@ -153,7 +165,7 @@ function asky_connector_meta_keys( $plugin ) {
 			'og_description'   => '_asky_og_description',
 		),
 	);
-	return isset( $keys[ $plugin ] ) ? $keys[ $plugin ] : array();
+	return isset( $keys[ $plugin ] ) ? $keys[ $plugin ] + asky_connector_head_keys( $plugin ) : array();
 }
 
 /** Page caches this site has, so Asky can say whether a change will show at once. */
@@ -228,7 +240,7 @@ function asky_connector_after_write( $post_id, $plugin ) {
 function asky_connector_read_fields( $post_id, $plugin ) {
 	$out = array();
 	foreach ( asky_connector_meta_keys( $plugin ) as $field => $key ) {
-		$value         = get_post_meta( $post_id, $key, true );
+		$value         = ASKY_CONNECTOR_ROBOTS_FIELD === $key ? asky_connector_robots_read( $post_id, $plugin ) : get_post_meta( $post_id, $key, true );
 		$out[ $field ] = ( is_string( $value ) && '' !== $value ) ? $value : null;
 	}
 	return $out;
@@ -255,6 +267,10 @@ function asky_connector_status() {
 		// What the plugin can do beyond SEO fields; the app gates each kind of fix on these.
 		'features'   => asky_connector_modules(),
 		'caches'     => asky_connector_caches(),
+		// 1.1.0: robots.txt is a site-wide setting: whether this user may change it, and whether a
+		// file in the site root shadows what WordPress serves.
+		'manage_options'  => current_user_can( 'manage_options' ),
+		'robots_txt_file' => asky_connector_robots_txt_file(),
 		// Whether this host keeps a readable log directory at all, so Asky never offers server logs
 		// where there is nothing to read. The manifest route is the real compatibility check.
 		'logs_directory' => asky_connector_module_enabled( 'logs' ) && false !== asky_connector_log_directory(),
@@ -322,9 +338,33 @@ function asky_connector_update_seo( WP_REST_Request $request ) {
 		if ( ! is_string( $value ) || strlen( $value ) > ASKY_CONNECTOR_MAX_FIELD ) {
 			return new WP_Error( 'asky_bad_value', sprintf( '%s must be text of at most %d characters.', $field, ASKY_CONNECTOR_MAX_FIELD ), array( 'status' => 400 ) );
 		}
+		if ( in_array( $field, array( 'canonical', 'og_image', 'robots' ), true ) ) {
+			$checked = asky_connector_head_clean( $field, trim( $value ) );
+			if ( is_wp_error( $checked ) ) {
+				return $checked;
+			}
+			$clean[ $field ] = $checked;
+			continue;
+		}
 		$clean[ $field ] = sanitize_text_field( $value );
 	}
 	foreach ( $clean as $field => $value ) {
+		if ( ASKY_CONNECTOR_ROBOTS_FIELD === $keys[ $field ] ) {
+			$tokens = '' === $value ? array() : asky_connector_robots_parse( $value );
+			asky_connector_robots_write( $post->ID, $plugin, is_wp_error( $tokens ) ? array() : $tokens );
+			continue;
+		}
+		// An Open Graph image set by address: the image id the SEO plugin keeps beside it must name the
+		// same image. Rank Math prints the image from that id, so a media-library image gets its id; any
+		// other address clears it (the id would point at the old image).
+		if ( 'og_image' === $field && asky_connector_og_image_id_key( $plugin ) ) {
+			$attachment = '' === $value ? 0 : (int) attachment_url_to_postid( $value );
+			if ( $attachment ) {
+				update_post_meta( $post->ID, asky_connector_og_image_id_key( $plugin ), $attachment );
+			} else {
+				delete_post_meta( $post->ID, asky_connector_og_image_id_key( $plugin ) );
+			}
+		}
 		if ( '' === $value ) {
 			delete_post_meta( $post->ID, $keys[ $field ] );
 		} else {
@@ -424,7 +464,8 @@ function asky_connector_own_field( $field ) {
 	if ( ! isset( $keys[ $field ] ) ) {
 		return '';
 	}
-	$value = get_post_meta( get_queried_object_id(), $keys[ $field ], true );
+	$key   = ASKY_CONNECTOR_ROBOTS_FIELD === $keys[ $field ] ? '_asky_robots' : $keys[ $field ];
+	$value = get_post_meta( get_queried_object_id(), $key, true );
 	return is_string( $value ) ? $value : '';
 }
 
