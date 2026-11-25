@@ -3,7 +3,7 @@
  * Plugin Name:       Asky SEO & GEO
  * Plugin URI:        https://askylabs.com
  * Description:       Lets Asky apply the technical SEO fixes you approve (page titles, meta descriptions, Open Graph text and images, canonical addresses, indexing settings, robots.txt, a missing viewport tag, site-wide defaults for pages without a canonical, share image or structured data, and image alt text, on every post type, with the page cache cleared after each change), print the structured data Asky publishes, and read your host's daily server logs for AI crawler visits.
- * Version:           1.3.0
+ * Version:           1.4.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Asky Labs
@@ -44,6 +44,7 @@
  *   GET|PUT /asky/v1/site-defaults           1.3.0: a canonical, share image and structured data on pages that print none (includes/site-defaults.php)
  *   POST /asky/v1/posts/<id>/images/locate   { "srcs": [...] } where each image gets its alt, and what it is now
  *   POST /asky/v1/posts/<id>/images/alt      change image alt text where it is stored (includes/images.php)
+ *   POST /asky/v1/content-edit               1.4.0: heading levels, link addresses and words, new H2s, on the raw content (includes/content-edit.php)
  *   GET  /asky/v1/logs/manifest              the host's daily access-log archives (includes/logs.php)
  *   PUT  /asky/v1/logs/sources/<id>          enable log reading for an Asky source; DELETE disables it
  *   GET  /asky/v1/logs/sources/<id>/page     one bounded page of parsed log lines
@@ -60,20 +61,20 @@
  * says the fix is by hand.
  *
  * Source of truth: wordpress/asky-seo-geo/ in the Asky repo. Build the zip with
- * scripts/wordpress-plugin/build-zip.mjs. The app's side is lib/wordpress-org/connector.ts.
+ * scripts/wordpress-plugin/build-zip.mjs. The app's side is features/cms/lib/wordpress-org/connector.ts.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ASKY_CONNECTOR_VERSION', '1.3.0' );
+define( 'ASKY_CONNECTOR_VERSION', '1.4.0' );
 
 /** Longest value accepted for any field. Titles and descriptions are far shorter; this only stops abuse. */
 const ASKY_CONNECTOR_MAX_FIELD = 1000;
 
 /** Every module this version ships, in the order /status lists them. seo_fields is the title, description and Open Graph writes. */
-const ASKY_CONNECTOR_MODULES = array( 'seo_fields', 'image_alt', 'image_alt_patterns', 'json_ld', 'logs', 'robots_txt', 'redirects', 'viewport', 'site_defaults' );
+const ASKY_CONNECTOR_MODULES = array( 'seo_fields', 'image_alt', 'image_alt_patterns', 'json_ld', 'logs', 'robots_txt', 'redirects', 'viewport', 'site_defaults', 'content_edit' );
 
 /**
  * The modules switched on for this site: all of them unless wp-config.php defines
@@ -105,6 +106,7 @@ require_once __DIR__ . '/includes/head-fields.php';
 require_once __DIR__ . '/includes/redirects.php';
 require_once __DIR__ . '/includes/viewport.php';
 require_once __DIR__ . '/includes/site-defaults.php';
+require_once __DIR__ . '/includes/content-edit.php';
 
 /**
  * The SEO plugin in charge of this site's titles and descriptions, by what is loaded. When several
@@ -118,7 +120,7 @@ function asky_connector_seo_plugin() {
 	if ( defined( 'WPSEO_VERSION' ) ) {
 		return 'yoast';
 	}
-	if ( defined( 'RANK_MATH_VERSION' ) || class_exists( 'RankMath' ) ) {
+	if ( ( defined( 'RANK_MATH_VERSION' ) || class_exists( 'RankMath' ) ) && ! asky_connector_rank_math_dormant() ) {
 		return 'rank_math';
 	}
 	if ( defined( 'SEOPRESS_VERSION' ) ) {
@@ -131,6 +133,27 @@ function asky_connector_seo_plugin() {
 		return 'the_seo_framework';
 	}
 	return 'none';
+}
+
+/**
+ * Whether Rank Math is installed but never set up: its account neither connected nor the setup skipped. Rank Math then
+ * loads no frontend and no REST routes (RankMath\Helper::is_invalid_registration() gates both), so it prints none of
+ * the fields this plugin would write into its keys, and this plugin prints its own instead. Found with WordPress
+ * Playground, 2026-11-18. Any doubt (the method missing in some Rank Math version, or throwing) answers false, which
+ * keeps the behaviour before 1.3.1, so no Rank Math version can break a page. Not cached: the helper reads cached
+ * options, and a static would be wrong after switch_to_blog() on a network.
+ *
+ * @return bool
+ */
+function asky_connector_rank_math_dormant() {
+	try {
+		if ( ! is_callable( array( '\RankMath\Helper', 'is_invalid_registration' ) ) ) {
+			return false;
+		}
+		return true === \RankMath\Helper::is_invalid_registration();
+	} catch ( \Throwable $e ) {
+		return false;
+	}
 }
 
 /** Post meta keys per SEO plugin, per Asky field. A plugin missing here, or the seo_fields module switched off, has no writable fields. */
@@ -274,7 +297,18 @@ function asky_connector_status() {
 		// Whether this host keeps a readable log directory at all, so Asky never offers server logs
 		// where there is nothing to read. The manifest route is the real compatibility check.
 		'logs_directory' => asky_connector_module_enabled( 'logs' ) && false !== asky_connector_log_directory(),
+		'unfiltered_html' => current_user_can( 'unfiltered_html' ),
 	);
+}
+
+function asky_connector_address_key( $url ) {
+	$parts = wp_parse_url( $url );
+	if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+		return '';
+	}
+	$host = preg_replace( '/^www\./', '', strtolower( $parts['host'] ) );
+	$path = strtolower( rawurldecode( untrailingslashit( isset( $parts['path'] ) ? $parts['path'] : '' ) ) );
+	return $host . ( '' === $path ? '/' : $path );
 }
 
 function asky_connector_resolve( WP_REST_Request $request ) {
@@ -284,7 +318,7 @@ function asky_connector_resolve( WP_REST_Request $request ) {
 	if ( ! $id && $url && untrailingslashit( $url ) === untrailingslashit( home_url() ) ) {
 		$id = (int) get_option( 'page_on_front' );
 	}
-	if ( ! $id ) {
+	if ( ! $id || asky_connector_address_key( (string) get_permalink( $id ) ) !== asky_connector_address_key( $url ) ) {
 		return new WP_Error( 'asky_not_found', 'No post found for this URL.', array( 'status' => 404 ) );
 	}
 	$post = asky_connector_editable_post( $id );

@@ -2,7 +2,7 @@
 /**
  * Server logs: the daily access-log archives a host keeps beside the WordPress install, paged to
  * Asky over authenticated REST so AI crawler visits show up in Crawler Logs. Lifted from the Code
- * Snippets snippet Asky installed before this module existed (lib/wordpress-org/crawler-logs/snippet.ts
+ * Snippets snippet Asky installed before this module existed (features/cms/lib/wordpress-org/crawler-logs/snippet.ts
  * in the Asky repo); the manifest and page responses are identical, so Asky's importer does not care
  * which of the two answers.
  *

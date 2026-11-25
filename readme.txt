@@ -4,7 +4,7 @@ Tags: seo, geo, aeo, ai seo, ai search
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,13 @@ Hosts that keep daily rotated access log archives beside the WordPress install, 
 Yes. Every part is a module with its own constant for `wp-config.php` (for example `define( 'ASKY_DISABLE_LOGS', true );` or `define( 'ASKY_DISABLE_SEO_FIELDS', true );`), or use the `asky_modules` filter. Asky sees what is off and offers those fixes by hand.
 
 == Changelog ==
+
+= 1.4.0 =
+* Heading levels, link addresses, link words and new section headings in a page's content are changed byte for byte where they are stored (the editor content or Thrive Architect), so the rest of the page stays exactly as it was, for Editors and Authors too. Every change is checked against the page as Asky read it, saved with a revision, and can be undone.
+* The connection status says whether the connected account may save any HTML, and an address now finds a post only when it is that post's own address.
+
+= 1.3.1 =
+* Rank Math installed but never set up (no account connected and the setup not skipped) prints no titles or descriptions. Asky's changes on such a site now go to the plugin's own fields, which it prints, instead of Rank Math's, which nothing printed. Once Rank Math is set up, Asky writes to Rank Math again; a change made while it was not set up stays in the plugin's own fields, so apply it again then.
 
 = 1.3.0 =
 * Site defaults: one setting for every page that lacks the same thing. A self-referencing canonical, a default share image (og:image) and the site's structured data (Organization and WebSite) are added only to pages that print none of their own, so your SEO plugin and theme always win. Needs an Administrator.

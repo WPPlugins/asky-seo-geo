@@ -2,7 +2,7 @@
 /**
  * Structured data: prints the JSON-LD block Asky attaches to a post when it publishes. Lifted from
  * the Code Snippets snippet Asky installed before this module existed ("Asky JSON-LD Schema",
- * lib/wordpress-org/json-ld-snippet.ts in the Asky repo). Two things happen:
+ * features/cms/lib/wordpress-org/json-ld-snippet.ts in the Asky repo). Two things happen:
  *
  *   1. register_post_meta( '', 'asky_json_ld', ... ) so the WordPress REST API accepts the field
  *      when Asky publishes; without this WordPress silently drops it. The EMPTY post type is load
