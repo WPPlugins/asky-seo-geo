@@ -4,7 +4,7 @@ Tags: seo, geo, aeo, ai seo, ai search
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,9 @@ Hosts that keep daily rotated access log archives beside the WordPress install, 
 Yes. Every part is a module with its own constant for `wp-config.php` (for example `define( 'ASKY_DISABLE_LOGS', true );` or `define( 'ASKY_DISABLE_SEO_FIELDS', true );`), or use the `asky_modules` filter. Asky sees what is off and offers those fixes by hand.
 
 == Changelog ==
+
+= 1.4.1 =
+* A heading level changed in content without block editor markup (a classic post or a Thrive Architect layout) now changes only the heading tag. 1.4.0 also wrote the block editor's level setting there as visible text.
 
 = 1.4.0 =
 * Heading levels, link addresses, link words and new section headings in a page's content are changed byte for byte where they are stored (the editor content or Thrive Architect), so the rest of the page stays exactly as it was, for Editors and Authors too. Every change is checked against the page as Asky read it, saved with a revision, and can be undone.

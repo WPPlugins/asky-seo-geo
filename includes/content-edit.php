@@ -94,8 +94,8 @@ function asky_content_edit_bytes( $content, array $edit ) {
 		if ( ! preg_match( $re, $expected, $m ) || preg_match( '/<h[1-6][\s>\/]/i', $m[5] ) ) {
 			return asky_content_edit_error( 'asky_bad_edit', 'The bytes of a heading_level edit are not one heading at the level named.' );
 		}
-		$comment = $m[1] . asky_content_edit_level_json( $m[2], $to ) . $m[3];
-		return $comment . '<h' . $to . $m[4] . '>' . $m[5] . '</h' . $to . $m[6] . $m[7];
+		$comment = '' === $m[1] ? '' : $m[1] . asky_content_edit_level_json( $m[2], $to ) . $m[3];
+		return $comment . '<h' . $to . $m[4] . '>' . $m[5] . '</h' . $to . $m[6] . ( isset( $m[7] ) ? $m[7] : '' );
 	}
 	if ( 'link_href' === $type ) {
 		$href = isset( $edit['href'] ) && is_string( $edit['href'] ) ? $edit['href'] : '';

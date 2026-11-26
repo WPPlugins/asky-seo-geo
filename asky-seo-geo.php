@@ -3,7 +3,7 @@
  * Plugin Name:       Asky SEO & GEO
  * Plugin URI:        https://askylabs.com
  * Description:       Lets Asky apply the technical SEO fixes you approve (page titles, meta descriptions, Open Graph text and images, canonical addresses, indexing settings, robots.txt, a missing viewport tag, site-wide defaults for pages without a canonical, share image or structured data, and image alt text, on every post type, with the page cache cleared after each change), print the structured data Asky publishes, and read your host's daily server logs for AI crawler visits.
- * Version:           1.4.0
+ * Version:           1.4.1
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Asky Labs
@@ -68,7 +68,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ASKY_CONNECTOR_VERSION', '1.4.0' );
+define( 'ASKY_CONNECTOR_VERSION', '1.4.1' );
 
 /** Longest value accepted for any field. Titles and descriptions are far shorter; this only stops abuse. */
 const ASKY_CONNECTOR_MAX_FIELD = 1000;
