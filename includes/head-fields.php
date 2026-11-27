@@ -5,7 +5,8 @@
  *
  * CANONICAL, OPEN GRAPH IMAGE. One post meta key per SEO plugin, written like the text fields
  * (asky_connector_meta_keys). Values are absolute http(s) addresses; a canonical must be on this
- * site's own host, so no request can point a page's canonical at another site.
+ * site's own host or (1.4.2) the post's own language domain, so no request can point a page's
+ * canonical at another site.
  *
  * INDEXING DIRECTIVES. Every SEO plugin stores them differently (Yoast: three keys with codes; Rank
  * Math: a list; SEOPress: yes-flags), so the field is one text value in robots-tag form ("noindex,
@@ -205,9 +206,10 @@ function asky_connector_robots_write( $post_id, $plugin, array $tokens ) {
 
 /**
  * A head field's value checked and cleaned, or a WP_Error. Addresses must be absolute http(s); a
- * canonical must stay on this site's host.
+ * canonical must stay on this site's host, or (1.4.2) on the host of that post's own address when that
+ * host is one of the site's language domains. Never another language's domain.
  */
-function asky_connector_head_clean( $field, $value ) {
+function asky_connector_head_clean( $field, $value, $post_id = 0 ) {
 	if ( '' === $value ) {
 		return '';
 	}
@@ -220,9 +222,21 @@ function asky_connector_head_clean( $field, $value ) {
 		return new WP_Error( 'asky_bad_value', sprintf( '%s must be a full http(s) address.', $field ), array( 'status' => 400 ) );
 	}
 	if ( 'canonical' === $field ) {
-		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
-		$home = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
-		if ( preg_replace( '/^www\./', '', $host ) !== preg_replace( '/^www\./', '', $home ) ) {
+		$host    = asky_connector_host_key( $url );
+		$allowed = array( asky_connector_home_host() );
+		if ( $post_id ) {
+			$own            = asky_connector_host_key( (string) get_permalink( $post_id ) );
+			$language_hosts = array_map(
+				function ( $site ) {
+					return asky_connector_host_key( $site['home'] );
+				},
+				asky_connector_language_sites()
+			);
+			if ( in_array( $own, $language_hosts, true ) ) {
+				$allowed[] = $own;
+			}
+		}
+		if ( '' === $host || ! in_array( $host, $allowed, true ) ) {
 			return new WP_Error( 'asky_bad_value', 'canonical must be an address on this site.', array( 'status' => 400 ) );
 		}
 	}

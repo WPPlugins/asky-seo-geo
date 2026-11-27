@@ -4,7 +4,7 @@ Tags: seo, geo, aeo, ai seo, ai search
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,7 +31,7 @@ Asky tests the connection before saving it. Either way, the password appears in 
 
 How access works:
 
-* Every route needs a signed-in WordPress user. Reading or writing a post needs edit rights on that exact post. Server logs need an administrator.
+* Every route needs a signed-in WordPress user, except `install`, which shows only a random id this site made for itself. Reading or writing a post needs edit rights on that exact post. Server logs need an administrator.
 * The plugin sends nothing anywhere. It makes no outbound request of its own: Asky calls your site, your site never calls Asky.
 * Every part of the plugin can be switched off for a site with a constant in `wp-config.php`: `ASKY_DISABLE_SEO_FIELDS` (titles, descriptions, Open Graph), `ASKY_DISABLE_IMAGE_ALT`, `ASKY_DISABLE_IMAGE_ALT_PATTERNS`, `ASKY_DISABLE_JSON_LD`, `ASKY_DISABLE_LOGS`, or with the `asky_modules` filter. Asky then offers that fix by hand instead.
 
@@ -39,7 +39,7 @@ How access works:
 
 This plugin is made for use with Asky (https://askylabs.com), a paid service by Asky Labs AB. It only works together with an Asky account that has connected this site with an Application Password. All traffic is inbound: Asky's servers call the plugin's REST routes under `/wp-json/asky/v1`, authenticated by WordPress with that Application Password. What moves, per feature:
 
-* **Connection check** (`status`, `resolve`). Asky reads the plugin version, which SEO plugin is active, which page caches are present, and the post behind a URL. No content is sent.
+* **Connection check** (`status`, `resolve`, `install`). Asky reads the plugin version, which SEO plugin is active, which page caches are present, each language's home address when every language has its own domain (WPML or Polylang), and the post behind a URL. `install` answers anyone with only a random id the plugin made for this site, so Asky can tell that each language domain is the same WordPress without sending your Application Password to it. No content is sent.
 * **Technical SEO fixes** (`posts/<id>/seo`, `posts/<id>/images/locate`, `posts/<id>/images/alt`). When a person approves a fix in Asky, Asky sends the new title, description, Open Graph text or alt text for that post, and the plugin answers with the values as stored so Asky can confirm the change. Before writing alt text, the plugin reports where in the post each image is stored and what its alt text is now. Nothing is written without an approval in Asky.
 * **Structured data** (the `asky_json_ld` post field over the standard WordPress REST API). When Asky publishes a post it sends the JSON-LD block with it; the plugin prints that block on the post's page. Nothing is sent out.
 * **Server logs** (`logs/manifest`, `logs/sources/<id>`, `logs/sources/<id>/page`), only when you enable server logs for this site in Asky. Asky then reads your host's daily access log archives in pages: for each request line, the timestamp, path, query string, method, status, user agent, referrer, client IP address and cache status. Asky uses them to show which AI crawlers visit your site. Nothing is read while the feature is off, and disconnecting the site in Asky switches it off.
@@ -75,6 +75,10 @@ Hosts that keep daily rotated access log archives beside the WordPress install, 
 Yes. Every part is a module with its own constant for `wp-config.php` (for example `define( 'ASKY_DISABLE_LOGS', true );` or `define( 'ASKY_DISABLE_SEO_FIELDS', true );`), or use the `asky_modules` filter. Asky sees what is off and offers those fixes by hand.
 
 == Changelog ==
+
+= 1.4.2 =
+* Sites that serve each language on its own domain (WPML with a domain per language, or Polylang with the language set from different domains): the connection status lists each language's home address, an address on a language's domain finds its post in that language, and a post's canonical may be on its own language's domain (never on another language's). Redirects stay on the main domain.
+* A new public route, `install`, answers only a random id the plugin makes once for this site, so Asky can confirm that a language domain is this same site without credentials.
 
 = 1.4.1 =
 * A heading level changed in content without block editor markup (a classic post or a Thrive Architect layout) now changes only the heading tag. 1.4.0 also wrote the block editor's level setting there as visible text.

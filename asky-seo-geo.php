@@ -3,7 +3,7 @@
  * Plugin Name:       Asky SEO & GEO
  * Plugin URI:        https://askylabs.com
  * Description:       Lets Asky apply the technical SEO fixes you approve (page titles, meta descriptions, Open Graph text and images, canonical addresses, indexing settings, robots.txt, a missing viewport tag, site-wide defaults for pages without a canonical, share image or structured data, and image alt text, on every post type, with the page cache cleared after each change), print the structured data Asky publishes, and read your host's daily server logs for AI crawler visits.
- * Version:           1.4.1
+ * Version:           1.4.2
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Asky Labs
@@ -21,16 +21,18 @@
  *     rig, same day).
  *
  * The SEO plugin's own fields are written server side, after the capability check WordPress applies
- * in the editor (edit_post on that post). Nothing is public: every route needs a signed-in user who
- * can edit posts, and every read or write of a post needs edit rights on that exact post.
+ * in the editor (edit_post on that post). Nothing is public but /install (a random id): every other
+ * route needs a signed-in user who can edit posts, and every read or write of a post needs edit rights on that exact post.
  *
  * WITHOUT AN SEO PLUGIN WordPress prints no meta description and no Open Graph tags. Then this plugin
  * keeps the values in its own post meta (_asky_*) and prints them itself. It never prints them while
  * an SEO plugin is active, so a page never gets two descriptions.
  *
  * ROUTES
- *   GET  /asky/v1/status               version, the SEO plugin in charge, the fields it can write, the caches found
- *   GET  /asky/v1/resolve?url=...      the post behind a URL on this site (url_to_postid)
+ *   GET  /asky/v1/status               version, the SEO plugin in charge, the fields it can write, the caches found;
+ *                                      1.4.2: language_sites (each language's home when it has its own domain) and install_id
+ *   GET  /asky/v1/install              1.4.2: only the install id, public, so each language domain can show it is this site
+ *   GET  /asky/v1/resolve?url=...      the post behind a URL on this site (url_to_postid; 1.4.2: in the language of its domain)
  *   GET  /asky/v1/posts/<id>/seo       the post's fields as stored (null where nothing is set)
  *   POST /asky/v1/posts/<id>/seo       { "fields": { "meta_description": "..." } } writes them; an empty
  *                                      string clears a field (how Asky undoes a change). Every field is
@@ -68,7 +70,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ASKY_CONNECTOR_VERSION', '1.4.1' );
+define( 'ASKY_CONNECTOR_VERSION', '1.4.2' );
 
 /** Longest value accepted for any field. Titles and descriptions are far shorter; this only stops abuse. */
 const ASKY_CONNECTOR_MAX_FIELD = 1000;
@@ -298,7 +300,135 @@ function asky_connector_status() {
 		// where there is nothing to read. The manifest route is the real compatibility check.
 		'logs_directory' => asky_connector_module_enabled( 'logs' ) && false !== asky_connector_log_directory(),
 		'unfiltered_html' => current_user_can( 'unfiltered_html' ),
+		// 1.4.2: each language's home when languages live on their own domains, and this install's id.
+		'language_sites'  => asky_connector_language_sites(),
+		'install_id'      => asky_connector_install_id(),
 	);
+}
+
+/** This install's random id, made once (option asky_install_id, not autoloaded). GET /asky/v1/install shows it on every domain. */
+function asky_connector_install_id() {
+	$id = get_option( 'asky_install_id', '' );
+	if ( is_string( $id ) && preg_match( '/^[0-9a-f]{32}$/', $id ) ) {
+		return $id;
+	}
+	$id = bin2hex( random_bytes( 16 ) );
+	if ( add_option( 'asky_install_id', $id, '', false ) ) {
+		return $id;
+	}
+	wp_cache_delete( 'asky_install_id', 'options' );
+	wp_cache_delete( 'notoptions', 'options' );
+	$stored = get_option( 'asky_install_id', '' );
+	if ( is_string( $stored ) && preg_match( '/^[0-9a-f]{32}$/', $stored ) ) {
+		return $stored;
+	}
+	update_option( 'asky_install_id', $id, false );
+	return $id;
+}
+
+function asky_connector_install() {
+	return array( 'install_id' => asky_connector_install_id() );
+}
+
+/**
+ * 1.4.2: [{ lang, home }] for each language when each is on its own domain (WPML "a different domain per language",
+ * Polylang "the language is set from different domains"), else an empty list. At most 30, http(s) only.
+ *
+ * @return array<int, array{lang: string, home: string}>
+ */
+function asky_connector_language_sites() {
+	$homes = array();
+	if ( defined( 'ICL_SITEPRESS_VERSION' ) && 2 === (int) apply_filters( 'wpml_setting', 0, 'language_negotiation_type' ) ) {
+		$languages = apply_filters( 'wpml_active_languages', null, array( 'skip_missing' => 0 ) );
+		foreach ( is_array( $languages ) ? array_keys( $languages ) : array() as $code ) {
+			$homes[ (string) $code ] = apply_filters( 'wpml_permalink', home_url( '/' ), $code );
+		}
+	} elseif ( function_exists( 'pll_languages_list' ) && function_exists( 'pll_home_url' ) ) {
+		$options = get_option( 'polylang' );
+		if ( is_array( $options ) && isset( $options['force_lang'] ) && 3 === (int) $options['force_lang'] ) {
+			foreach ( (array) pll_languages_list( array( 'fields' => 'slug' ) ) as $slug ) {
+				$homes[ (string) $slug ] = pll_home_url( $slug );
+			}
+		}
+	}
+	$sites = array();
+	foreach ( $homes as $lang => $home ) {
+		$home = is_string( $home ) ? esc_url_raw( $home, array( 'http', 'https' ) ) : '';
+		$host = '' === $home ? '' : (string) wp_parse_url( $home, PHP_URL_HOST );
+		if ( '' === $host || ! preg_match( '/^[a-z0-9_-]{1,20}$/i', (string) $lang ) || count( $sites ) >= 30 ) {
+			continue;
+		}
+		$sites[] = array( 'lang' => (string) $lang, 'home' => $home );
+	}
+	return $sites;
+}
+
+/** The host of an address, lower case, without www. */
+function asky_connector_host_key( $url ) {
+	return preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( (string) $url, PHP_URL_HOST ) ) );
+}
+
+/** The main site's host: the default language's home when languages have their own domains (home_url() then follows the request's domain), else home_url()'s. */
+function asky_connector_home_host() {
+	$default = null;
+	if ( defined( 'ICL_SITEPRESS_VERSION' ) ) {
+		$default = apply_filters( 'wpml_default_language', null );
+	} elseif ( function_exists( 'pll_default_language' ) ) {
+		$default = pll_default_language();
+	}
+	foreach ( $default ? asky_connector_language_sites() : array() as $site ) {
+		if ( $site['lang'] === $default ) {
+			return asky_connector_host_key( $site['home'] );
+		}
+	}
+	return asky_connector_host_key( home_url() );
+}
+
+/** The language site whose home is on this address's host, or null. */
+function asky_connector_language_site_for( $url ) {
+	$host = asky_connector_host_key( $url );
+	foreach ( '' === $host ? array() : asky_connector_language_sites() as $site ) {
+		if ( asky_connector_host_key( $site['home'] ) === $host ) {
+			return $site;
+		}
+	}
+	return null;
+}
+
+/** Runs $fn with WPML's or Polylang's current language set to $lang, then puts the previous one back. */
+function asky_connector_in_language( $lang, callable $fn ) {
+	if ( defined( 'ICL_SITEPRESS_VERSION' ) ) {
+		$previous = apply_filters( 'wpml_current_language', null );
+		do_action( 'wpml_switch_language', $lang ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML's documented language switch is this hook.
+		try {
+			return $fn();
+		} finally {
+			do_action( 'wpml_switch_language', $previous ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WPML's documented language switch is this hook.
+		}
+	}
+	$pll = function_exists( 'PLL' ) ? PLL() : null;
+	if ( is_object( $pll ) && isset( $pll->model ) && is_object( $pll->model ) && method_exists( $pll->model, 'get_language' ) && property_exists( $pll, 'curlang' ) ) {
+		$previous     = $pll->curlang;
+		$pll->curlang = $pll->model->get_language( $lang );
+		try {
+			return $fn();
+		} finally {
+			$pll->curlang = $previous;
+		}
+	}
+	return $fn();
+}
+
+/** The front page shown in a language, or 0. */
+function asky_connector_front_page_in( $lang ) {
+	$front = 'page' === get_option( 'show_on_front' ) ? (int) get_option( 'page_on_front' ) : 0;
+	if ( ! $front ) {
+		return 0;
+	}
+	if ( defined( 'ICL_SITEPRESS_VERSION' ) ) {
+		return (int) apply_filters( 'wpml_object_id', $front, 'page', false, $lang );
+	}
+	return function_exists( 'pll_get_post' ) ? (int) pll_get_post( $front, $lang ) : 0;
 }
 
 function asky_connector_address_key( $url ) {
@@ -312,11 +442,25 @@ function asky_connector_address_key( $url ) {
 }
 
 function asky_connector_resolve( WP_REST_Request $request ) {
-	$url = esc_url_raw( (string) $request->get_param( 'url' ) );
-	$id  = $url ? url_to_postid( $url ) : 0;
-	// The front page has no path for url_to_postid to match.
-	if ( ! $id && $url && untrailingslashit( $url ) === untrailingslashit( home_url() ) ) {
-		$id = (int) get_option( 'page_on_front' );
+	$url  = esc_url_raw( (string) $request->get_param( 'url' ) );
+	$site = $url ? asky_connector_language_site_for( $url ) : null;
+	if ( $site ) {
+		// 1.4.2: an address on a language's own domain is looked up in that language, where home_url() is that domain.
+		$id = asky_connector_in_language(
+			$site['lang'],
+			function () use ( $url ) {
+				return url_to_postid( $url );
+			}
+		);
+		if ( ! $id && asky_connector_address_key( $url ) === asky_connector_address_key( $site['home'] ) ) {
+			$id = asky_connector_front_page_in( $site['lang'] );
+		}
+	} else {
+		$id = $url ? url_to_postid( $url ) : 0;
+		// The front page has no path for url_to_postid to match.
+		if ( ! $id && $url && untrailingslashit( $url ) === untrailingslashit( home_url() ) ) {
+			$id = (int) get_option( 'page_on_front' );
+		}
 	}
 	if ( ! $id || asky_connector_address_key( (string) get_permalink( $id ) ) !== asky_connector_address_key( $url ) ) {
 		return new WP_Error( 'asky_not_found', 'No post found for this URL.', array( 'status' => 404 ) );
@@ -373,7 +517,7 @@ function asky_connector_update_seo( WP_REST_Request $request ) {
 			return new WP_Error( 'asky_bad_value', sprintf( '%s must be text of at most %d characters.', $field, ASKY_CONNECTOR_MAX_FIELD ), array( 'status' => 400 ) );
 		}
 		if ( in_array( $field, array( 'canonical', 'og_image', 'robots' ), true ) ) {
-			$checked = asky_connector_head_clean( $field, trim( $value ) );
+			$checked = asky_connector_head_clean( $field, trim( $value ), $post->ID );
 			if ( is_wp_error( $checked ) ) {
 				return $checked;
 			}
@@ -434,6 +578,17 @@ add_action(
 				'methods'             => 'GET',
 				'callback'            => 'asky_connector_status',
 				'permission_callback' => $signed_in,
+			)
+		);
+		// 1.4.2: public on purpose and only the random install id, so Asky can tell that a language domain is this
+		// same WordPress without sending credentials to it.
+		register_rest_route(
+			'asky/v1',
+			'/install',
+			array(
+				'methods'             => 'GET',
+				'callback'            => 'asky_connector_install',
+				'permission_callback' => '__return_true',
 			)
 		);
 		register_rest_route(
